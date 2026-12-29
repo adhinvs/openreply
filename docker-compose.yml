@@ -23,8 +23,6 @@ services:
       POSTGRES_DB: openreply
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -36,8 +34,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -49,8 +45,6 @@ services:
   web:
     <<: *app
     command: ["sh", "-c", "npx prisma migrate deploy && exec npm run start"]
-    ports:
-      - "3000:3000"
     healthcheck:
       # Liveness only: any HTTP answer counts. /api/health answers 503 while
       # the worker heartbeat is missing, and that must not hold up the web
