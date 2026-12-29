@@ -1,9 +1,24 @@
-# OpenReply — Local Development Services
-# Run: docker-compose up -d
+# OpenReply: full stack in one file (Postgres, Redis, web, worker, cron)
+# Dokploy reads only this file.
+
+x-app: &app
+  build: .
+  image: openreply-app:local
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/openreply}
+    REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
 
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: openreply
       POSTGRES_USER: postgres
@@ -20,6 +35,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
@@ -29,6 +45,35 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  web:
+    <<: *app
+    command: ["sh", "-c", "npx prisma migrate deploy && exec npm run start"]
+    ports:
+      - "3000:3000"
+    healthcheck:
+      # Liveness only: any HTTP answer counts. /api/health answers 503 while
+      # the worker heartbeat is missing, and that must not hold up the web
+      # app or the cron service.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(() => process.exit(0), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["npm", "run", "worker"]
+
+  cron:
+    <<: *app
+    command: ["sh", "scripts/cron.sh"]
+    # Calls the /api/cron routes with CRON_SECRET from .env.
+    environment:
+      CRON_BASE_URL: http://web:3000
+    depends_on:
+      web:
+        condition: service_healthy
 
 volumes:
   pgdata:
